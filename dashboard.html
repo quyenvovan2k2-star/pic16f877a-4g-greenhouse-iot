@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhà kính</title>
+<style>
+body {font: 1rem system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 34rem; color: #1d2327}
+h1 {font-size: 1.4rem}
+.big {font-size: 2.6rem; font-weight: 600; margin: .2rem 0}
+.muted {color: #646970}
+.warn {color: #b32d2e; font-weight: 600}
+label {display: block; margin: .7rem 0}
+input, select, button {font: inherit; padding: .35rem .5rem}
+input {width: 100%; box-sizing: border-box}
+fieldset {border: 1px solid #dcdcde; border-radius: .5rem; margin: 1.2rem 0; padding: .8rem 1rem}
+</style>
+<h1>Giám sát nhà kính</h1>
+
+<section id="view" hidden>
+  <p class="big" id="temp">--</p>
+  <p id="status" class="muted">Đang tải…</p>
+  <p id="loads"></p>
+  <fieldset>
+    <legend>Điều khiển</legend>
+    <label>Quạt <select id="fan"></select></label>
+    <label>Tạo ẩm <select id="mist"></select></label>
+    <button id="send">Gửi lệnh</button>
+    <span id="sent" class="muted"></span>
+  </fieldset>
+  <p><button id="logout">Đổi cấu hình</button></p>
+</section>
+
+<form id="setup" hidden>
+  <p>Nhập một lần, trình duyệt sẽ ghi nhớ.</p>
+  <label>URL Realtime Database
+    <input id="db" placeholder="https://ten-du-an-default-rtdb.asia-southeast1.firebasedatabase.app" required></label>
+  <label>Mã thiết bị (nội dung file .greenhouse-device-key)
+    <input id="key" required pattern="[A-Za-z0-9_-]{24,64}"></label>
+  <button>Lưu</button>
+</form>
+
+<script>
+const MODES = {A: 'Tự động', 0: 'Tắt', 1: 'Bật'};
+const $ = id => document.getElementById(id);
+for (const sel of [$('fan'), $('mist')]) {
+  for (const [value, label] of Object.entries(MODES)) sel.add(new Option(label, value));
+}
+let db = localStorage.getItem('gh-db'), key = localStorage.getItem('gh-key');
+const base = () => `${db.replace(/\/+$/, '')}/gh/${encodeURIComponent(key)}`;
+
+function show() {
+  $('setup').hidden = !!(db && key);
+  $('view').hidden = !(db && key);
+}
+
+async function refresh() {
+  if (!db || !key) return;
+  try {
+    const [stateRes, cmdRes] = await Promise.all([
+      fetch(`${base()}/state.json`, {cache: 'no-store'}),
+      fetch(`${base()}/cmd.json`, {cache: 'no-store'})
+    ]);
+    if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
+    const state = await stateRes.json();
+    const cmd = (await cmdRes.json()) || 'AA';
+    if (document.activeElement !== $('fan') && document.activeElement !== $('mist')) {
+      $('fan').value = cmd[0];
+      $('mist').value = cmd[1];
+    }
+    if (!state) {
+      $('temp').textContent = '--';
+      $('status').textContent = 'Chưa nhận dữ liệu từ thiết bị.';
+      $('loads').textContent = '';
+      return;
+    }
+    const age = Math.max(0, Math.round((Date.now() - state.ts) / 1000));
+    $('temp').textContent = state.t === null || state.t === undefined
+      ? 'Lỗi cảm biến' : `${(state.t / 10).toFixed(1)} °C`;
+    $('status').textContent = (age <= 60 ? 'Đang nhận dữ liệu' : 'Dữ liệu cũ, thiết bị có thể mất kết nối')
+      + ` · cập nhật ${age} giây trước`;
+    $('status').className = age <= 60 ? 'muted' : 'warn';
+    $('loads').textContent = `Quạt ${state.f ? 'bật' : 'tắt'} · Tạo ẩm ${state.m ? 'bật' : 'tắt'}`
+      + (state.h ? ' · Cảnh báo nhiệt độ cao' : '');
+  } catch (error) {
+    $('status').textContent = `Không đọc được Firebase (${error.message}). Kiểm tra URL, mã thiết bị và Rules.`;
+    $('status').className = 'warn';
+  }
+}
+
+$('send').addEventListener('click', async () => {
+  $('sent').textContent = 'Đang gửi…';
+  const res = await fetch(`${base()}/cmd.json`, {
+    method: 'PUT', body: JSON.stringify($('fan').value + $('mist').value)
+  }).catch(() => null);
+  $('sent').textContent = res && res.ok ? 'Đã gửi. Thiết bị nhận trong khoảng 10–20 giây.' : 'Gửi lỗi.';
+});
+
+$('setup').addEventListener('submit', event => {
+  event.preventDefault();
+  db = $('db').value.trim();
+  key = $('key').value.trim();
+  localStorage.setItem('gh-db', db);
+  localStorage.setItem('gh-key', key);
+  show();
+  refresh();
+});
+
+$('logout').addEventListener('click', () => {
+  localStorage.removeItem('gh-db');
+  localStorage.removeItem('gh-key');
+  db = key = null;
+  show();
+});
+
+show();
+refresh();
+setInterval(refresh, 5000);
+</script>
+</html>

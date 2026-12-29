@@ -1,0 +1,18 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "gh": {
+      "$key": {
+        ".read": "$key.length >= 24",
+        ".write": "$key.length >= 24",
+        "state": {
+          ".validate": "newData.hasChildren(['f', 'm', 'h', 'ts'])"
+        },
+        "cmd": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A01][A01]$/)"
+        }
+      }
+    }
+  }
+}
